@@ -1,0 +1,26 @@
+name: Publish images
+on:
+  workflow_dispatch:
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  publish:
+    environment: production
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_PUBLISH_ROLE_ARN }}
+          aws-region: ap-south-1
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: login-ecr
+      - name: Build and push immutable images
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+        run: |
+          for service in frontend upload-service request-handler; do
+            docker build -t "$REGISTRY/nebulahost/$service:$GITHUB_SHA" "./$service"
+            docker push "$REGISTRY/nebulahost/$service:$GITHUB_SHA"
+          done

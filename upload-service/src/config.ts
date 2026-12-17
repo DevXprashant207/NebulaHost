@@ -10,7 +10,12 @@ export interface UploadConfig {
   rateLimitWindowMs: number;
   rateLimitMax: number;
   maxActiveDeployments: number;
-  deployApiKey?: string;
+  githubClientId: string;
+  githubClientSecret: string;
+  githubCallbackUrl: string;
+  appOrigin: string;
+  sessionTtlSeconds: number;
+  adminGithubIds: ReadonlySet<string>;
 }
 
 function parsePositiveInt(raw: string | undefined, fallback: number, name: string): number {
@@ -31,6 +36,22 @@ function requireNonEmpty(raw: string | undefined, name: string): string {
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): UploadConfig {
+  const appOrigin = requireNonEmpty(env.APP_ORIGIN, "APP_ORIGIN");
+  const callbackUrl = requireNonEmpty(env.GITHUB_CALLBACK_URL, "GITHUB_CALLBACK_URL");
+  const parsedOrigin = new URL(appOrigin);
+  if (parsedOrigin.origin !== appOrigin || !["http:", "https:"].includes(parsedOrigin.protocol)) {
+    throw new Error("APP_ORIGIN must be a complete origin without a path");
+  }
+  if (callbackUrl !== `${appOrigin}/api/auth/github/callback`) {
+    throw new Error("GITHUB_CALLBACK_URL must exactly match APP_ORIGIN/api/auth/github/callback");
+  }
+  if (parsedOrigin.protocol !== "https:" && parsedOrigin.hostname !== "localhost" && parsedOrigin.hostname !== "127.0.0.1") {
+    throw new Error("HTTPS is required outside local development");
+  }
+  const adminGithubIds = new Set((env.ADMIN_GITHUB_IDS || "").split(",").map(id => id.trim()).filter(Boolean));
+  if ([...adminGithubIds].some(id => !/^[1-9][0-9]*$/.test(id))) {
+    throw new Error("ADMIN_GITHUB_IDS must contain numeric GitHub user IDs");
+  }
   return {
     port: parsePositiveInt(env.PORT, 3000, "PORT"),
     redisUrl: env.REDIS_URL?.trim() || "redis://localhost:6379",
@@ -47,6 +68,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): UploadConfig {
       10,
       "MAX_ACTIVE_DEPLOYMENTS"
     ),
-    deployApiKey: env.DEPLOY_API_KEY?.trim() || undefined,
+    githubClientId: requireNonEmpty(env.GITHUB_CLIENT_ID, "GITHUB_CLIENT_ID"),
+    githubClientSecret: requireNonEmpty(env.GITHUB_CLIENT_SECRET, "GITHUB_CLIENT_SECRET"),
+    githubCallbackUrl: callbackUrl,
+    appOrigin,
+    sessionTtlSeconds: parsePositiveInt(env.SESSION_TTL_SECONDS, 604_800, "SESSION_TTL_SECONDS"),
+    adminGithubIds,
   };
 }

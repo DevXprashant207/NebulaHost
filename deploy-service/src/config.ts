@@ -9,6 +9,7 @@ export interface DeployConfig {
   healthPort: number;
   dockerIsolatedBuild: boolean;
   buildDockerImage: string;
+  buildTrustedCacheDir: string;
   maxRetries: number;
 }
 
@@ -37,10 +38,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): DeployConfig {
     s3AccessKeyId: requireNonEmpty(env.S3_ACCESS_KEY_ID, "S3_ACCESS_KEY_ID"),
     s3SecretAccessKey: requireNonEmpty(env.S3_SECRET_ACCESS_KEY, "S3_SECRET_ACCESS_KEY"),
     s3Region: env.S3_REGION?.trim() || "auto",
-    buildTimeoutMs: parsePositiveInt(env.BUILD_TIMEOUT_MS, 180_000, "BUILD_TIMEOUT_MS"),
+    buildTimeoutMs: parsePositiveInt(env.BUILD_TIMEOUT_MS, 300_000, "BUILD_TIMEOUT_MS"),
     healthPort: parsePositiveInt(env.HEALTH_PORT, 3002, "HEALTH_PORT"),
-    dockerIsolatedBuild: env.DOCKER_ISOLATED_BUILD === "true",
+    dockerIsolatedBuild: env.DOCKER_ISOLATED_BUILD !== "false",
     buildDockerImage: env.BUILD_DOCKER_IMAGE?.trim() || "node:20-alpine",
+    buildTrustedCacheDir: env.BUILD_TRUSTED_CACHE_DIR?.trim() || "/opt/nebulahost-cache/portfolio",
     maxRetries: parsePositiveInt(env.MAX_RETRIES, 2, "MAX_RETRIES"),
   };
 }

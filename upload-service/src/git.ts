@@ -15,7 +15,7 @@ export function cloneRepository(
   return new Promise((resolve, reject) => {
     execFile(
       "git",
-      ["clone", "--depth", "1", "--single-branch", "--no-tags", "--", repoUrl, targetDir],
+      ["-c", "http.followRedirects=false", "-c", "protocol.file.allow=never", "clone", "--depth", "1", "--single-branch", "--no-tags", "--", repoUrl, targetDir],
       {
         shell: false,
         timeout: timeoutMs,
@@ -39,24 +39,33 @@ export function cloneRepository(
 /**
  * Recursively collects regular files under rootDir while skipping .git and symbolic links.
  */
-export function collectFiles(rootDir: string): string[] {
+export function collectFiles(rootDir: string, limits = { maxFiles: 2000, maxBytes: 100 * 1024 * 1024 }): string[] {
   const results: string[] = [];
-  const entries = fs.readdirSync(rootDir);
+  let totalBytes = 0;
+  function visit(dir: string): void {
+  const entries = fs.readdirSync(dir);
 
   for (const entry of entries) {
     if (entry === ".git") continue;
-    const fullPath = path.join(rootDir, entry);
+    const fullPath = path.join(dir, entry);
     const stat = fs.lstatSync(fullPath);
 
     if (stat.isSymbolicLink()) {
       continue;
     }
     if (stat.isDirectory()) {
-      results.push(...collectFiles(fullPath));
+      visit(fullPath);
     } else if (stat.isFile()) {
+      totalBytes += stat.size;
       results.push(fullPath);
+      if (results.length > limits.maxFiles || totalBytes > limits.maxBytes) {
+        throw new Error("Repository exceeds upload file count or size limit");
+      }
     }
   }
+  }
+
+  visit(rootDir);
 
   return results;
 }

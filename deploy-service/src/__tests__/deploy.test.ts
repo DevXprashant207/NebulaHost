@@ -22,8 +22,9 @@ describe("deploy-service unit tests", () => {
       S3_ACCESS_KEY_ID: "ak",
       S3_SECRET_ACCESS_KEY: "sk",
     });
-    assert.equal(cfg.buildTimeoutMs, 180000);
-    assert.equal(cfg.dockerIsolatedBuild, false);
+    assert.equal(cfg.buildTimeoutMs, 300000);
+    assert.equal(cfg.buildTrustedCacheDir, "/opt/nebulahost-cache/portfolio");
+    assert.equal(cfg.dockerIsolatedBuild, true);
   });
 
   it("blocks path traversal in resolveSafeSubpath", () => {

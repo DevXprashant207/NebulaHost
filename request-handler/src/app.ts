@@ -49,8 +49,9 @@ export function createRequestHandlerApp(deps: RequestHandlerDeps): Express {
       const body = await storage.getObject(key);
       res.setHeader("Content-Type", getContentType(safePath));
       return res.send(body);
-    } catch (err: any) {
-      const isNotFound = err instanceof AssetNotFoundError || err?.code === "NoSuchKey";
+    } catch (err: unknown) {
+      const storageError = err as { code?: string; name?: string; $metadata?: { httpStatusCode?: number } } | null;
+      const isNotFound = err instanceof AssetNotFoundError || storageError?.code === "NoSuchKey";
 
       if (isNotFound && !path.posix.extname(safePath)) {
         try {
@@ -72,14 +73,7 @@ export function createRequestHandlerApp(deps: RequestHandlerDeps): Express {
         error: err instanceof Error ? err.message : "Unknown error",
       });
 
-      const isUnauthorized = err?.$metadata?.httpStatusCode === 401 || err?.name === "Unauthorized";
-      return res
-        .status(500)
-        .send(
-          isUnauthorized
-            ? "Storage authentication failed. Check S3/R2 credentials in request-handler/.env."
-            : "Failed to fetch deployment asset."
-        );
+      return res.status(500).send("Failed to fetch deployment asset.");
     }
   });
 

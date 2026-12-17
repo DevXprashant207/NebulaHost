@@ -3,3 +3,21 @@ dist/
 output/
 .env
 .DS_Store
+**/.terraform/
+infra/certs/
+.env.production
+**/.env.production
+
+# Terraform local state and environment-specific values
+infra/terraform/*.tfstate
+infra/terraform/*.tfstate.*
+infra/terraform/*.tfvars
+!infra/terraform/*.tfvars.example
+
+# Local credentials and private keys
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*

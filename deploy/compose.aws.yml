@@ -1,0 +1,10 @@
+services:
+  frontend:
+    image: 392815852487.dkr.ecr.ap-south-1.amazonaws.com/nebulahost/frontend:${NEBULA_IMAGE_TAG:?set_image_tag}
+    pull_policy: always
+  upload-service:
+    image: 392815852487.dkr.ecr.ap-south-1.amazonaws.com/nebulahost/upload-service:${NEBULA_IMAGE_TAG:?set_image_tag}
+    pull_policy: always
+  request-handler:
+    image: 392815852487.dkr.ecr.ap-south-1.amazonaws.com/nebulahost/request-handler:${NEBULA_IMAGE_TAG:?set_image_tag}
+    pull_policy: always

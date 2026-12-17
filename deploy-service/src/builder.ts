@@ -19,6 +19,11 @@ export function createSanitizedBuildEnv(baseEnv: NodeJS.ProcessEnv = process.env
   };
 }
 
+function truncateTail(input: string, maxChars: number): string {
+  if (input.length <= maxChars) return input;
+  return input.slice(-maxChars);
+}
+
 function runCommand(
   command: string,
   args: string[],
@@ -35,11 +40,22 @@ function runCommand(
     });
 
     let settled = false;
+    let stdout = "";
+    let stderr = "";
+    const capture = (chunk: Buffer, target: "stdout" | "stderr") => {
+      const text = chunk.toString("utf8");
+      if (target === "stdout") stdout = truncateTail(stdout + text, 8000);
+      else stderr = truncateTail(stderr + text, 8000);
+    };
+    child.stdout?.on("data", (chunk: Buffer) => capture(chunk, "stdout"));
+    child.stderr?.on("data", (chunk: Buffer) => capture(chunk, "stderr"));
+
     const timer = setTimeout(() => {
       if (!settled) {
         settled = true;
         child.kill("SIGKILL");
-        reject(new Error(`Build timed out after ${timeoutMs}ms`));
+        const detail = truncateTail((stderr || stdout).trim(), 500);
+        reject(new Error(`Build timed out after ${timeoutMs}ms${detail ? `: ${detail}` : ""}`));
       }
     }, timeoutMs);
 
@@ -58,7 +74,8 @@ function runCommand(
         if (code === 0) {
           resolve();
         } else {
-          reject(new Error(`${command} ${args.join(" ")} exited with code ${code}`));
+          const detail = truncateTail((stderr || stdout).trim(), 500);
+          reject(new Error(`${command} ${args.join(" ")} exited with code ${code}${detail ? `: ${detail}` : ""}`));
         }
       }
     });
@@ -74,28 +91,42 @@ export class LocalBuildRunner implements BuildRunner {
 }
 
 export class DockerBuildRunner implements BuildRunner {
-  constructor(private readonly image: string) {}
+  constructor(
+    private readonly image: string,
+    private readonly trustedCacheDir = "/opt/nebulahost-cache/portfolio"
+  ) {}
 
   async build(projectDir: string, timeoutMs: number): Promise<void> {
     const args = [
       "run",
       "--rm",
+      "--pull=never",
+      "--init",
       "--network=none",
+      "--read-only",
+      "-e",
+      "npm_config_cache=/tmp/npm-cache",
+      "--tmpfs=/tmp:rw,noexec,nosuid,size=128m",
       "--cap-drop=ALL",
       "--security-opt=no-new-privileges",
       "--user",
       "1000:1000",
       "--cpus=1",
-      "--memory=1024m",
-      "--pids-limit=128",
+      "--memory=512m",
+      "--memory-swap=1024m",
+      "--pids-limit=256",
       "-v",
       `${projectDir}:/workspace:rw`,
+      "-v",
+      `${this.trustedCacheDir}:/trusted-cache:ro`,
+      "-e",
+      "HOME=/tmp",
       "-w",
       "/workspace",
       this.image,
       "sh",
       "-c",
-      "npm install --no-audit --no-fund && npm run build",
+      "mkdir -p /tmp/npm-cache && cp -R /trusted-cache/. /tmp/npm-cache/ && npm ci --offline --ignore-scripts --no-audit --no-fund && npm run build",
     ];
     await runCommand("docker", args, projectDir, timeoutMs, {
       PATH: process.env.PATH || "/usr/local/bin:/usr/bin:/bin",

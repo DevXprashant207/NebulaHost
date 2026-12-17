@@ -23,11 +23,18 @@ import {
 
 const NebulaBackground = lazy(() => import("./NebulaBackground"))
 
-const BACKEND_UPLOAD_URL = import.meta.env.VITE_UPLOAD_URL || "http://localhost:3000"
-const HOST_DOMAIN = import.meta.env.VITE_HOST_DOMAIN || "localhost:3001"
-const HOST_PROTOCOL = import.meta.env.VITE_HOST_PROTOCOL || "http"
+const BACKEND_UPLOAD_URL = import.meta.env.VITE_UPLOAD_URL || "/api"
+const HOST_DOMAIN =
+  import.meta.env.VITE_HOST_DOMAIN ||
+  (typeof window !== "undefined" && window.location.hostname.endsWith("nebula.prashantdev.site")
+    ? "nebula.prashantdev.site"
+    : "localhost:3001")
+const HOST_PROTOCOL =
+  import.meta.env.VITE_HOST_PROTOCOL || (HOST_DOMAIN.includes("localhost") ? "http" : "https")
 const GITHUB_URL_REGEX = /^https?:\/\/(www\.)?github\.com\/[\w.-]+\/[\w.-]+(\.git)?\/?$/i
-const HISTORY_STORAGE_KEY = "nebulahost_recent_deployments"
+const HISTORY_STORAGE_KEY = "nebulahost_recent_deployments_"
+
+interface AuthUser { id: string; login: string; isAdmin: boolean }
 
 type DeployPhase = "idle" | "uploading" | "uploaded" | "building" | "deployed" | "failed"
 
@@ -100,14 +107,19 @@ export function Landing() {
   const [error, setError] = useState("")
   const [copied, setCopied] = useState(false)
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
-  const [recentDeployments, setRecentDeployments] = useState<DeploymentRecord[]>(() => {
-    try {
-      const saved = localStorage.getItem(HISTORY_STORAGE_KEY)
-      return saved ? JSON.parse(saved) : []
-    } catch {
-      return []
-    }
-  })
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null)
+  const [authLoading, setAuthLoading] = useState(true)
+  const [recentDeployments, setRecentDeployments] = useState<DeploymentRecord[]>([])
+
+  useEffect(() => {
+    axios.get<AuthUser>(`${BACKEND_UPLOAD_URL}/auth/me`).then(({ data }) => {
+      setAuthUser(data)
+      try {
+        const saved = localStorage.getItem(`${HISTORY_STORAGE_KEY}${data.id}`)
+        setRecentDeployments(saved ? JSON.parse(saved) : [])
+      } catch { setRecentDeployments([]) }
+    }).catch(() => setAuthUser(null)).finally(() => setAuthLoading(false))
+  }, [])
 
   const trimmedUrl = repoUrl.trim()
   const isUrlValid = GITHUB_URL_REGEX.test(trimmedUrl)
@@ -147,7 +159,7 @@ export function Landing() {
             }
             setRecentDeployments((prev) => {
               const updated = [record, ...prev.filter((item) => item.id !== uploadId)].slice(0, 5)
-              localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(updated))
+              if (authUser) localStorage.setItem(`${HISTORY_STORAGE_KEY}${authUser.id}`, JSON.stringify(updated))
               return updated
             })
           }
@@ -162,10 +174,11 @@ export function Landing() {
     }, 2000)
 
     return () => clearInterval(interval)
-  }, [uploadId, phase, repoUrl])
+  }, [uploadId, phase, repoUrl, authUser])
 
   async function handleDeploy(e: React.FormEvent) {
     e.preventDefault()
+    if (!authUser) { setError("Sign in with GitHub to deploy."); return }
     const trimmed = repoUrl.trim()
 
     if (!GITHUB_URL_REGEX.test(trimmed)) {
@@ -182,10 +195,11 @@ export function Landing() {
       const res = await axios.post(`${BACKEND_UPLOAD_URL}/deploy`, { repoUrl: trimmed })
       setUploadId(res.data.id)
       setPhase("uploaded")
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const failure = axios.isAxiosError(err) ? err : null
       const message =
-        err?.response?.data?.error ||
-        err?.message ||
+        failure?.response?.data?.error ||
+        (err instanceof Error ? err.message : null) ||
         "Failed to start deployment. Make sure upload-service is running."
       setError(message)
       setPhase("failed")
@@ -210,7 +224,19 @@ export function Landing() {
 
   function clearHistory() {
     setRecentDeployments([])
-    localStorage.removeItem(HISTORY_STORAGE_KEY)
+    if (authUser) localStorage.removeItem(`${HISTORY_STORAGE_KEY}${authUser.id}`)
+  }
+
+  async function handleLogout() {
+    try {
+      await axios.post(`${BACKEND_UPLOAD_URL}/auth/logout`)
+      setAuthUser(null)
+      setRecentDeployments([])
+      setUploadId("")
+      setPhase("idle")
+    } catch {
+      setError("Could not sign out. Please try again.")
+    }
   }
 
   return (
@@ -237,6 +263,17 @@ export function Landing() {
           >
             <span className="w-1.5 h-1.5 rounded-full bg-[var(--nh-success)]" />
             All systems operational
+          </div>
+          <div className="ml-3 text-xs text-[var(--nh-text-secondary)]">
+            {authUser ? (
+              <button type="button" onClick={handleLogout} className="hover:text-[var(--nh-text-primary)]">
+                @{authUser.login} · Sign out
+              </button>
+            ) : !authLoading ? (
+              <a href={`${BACKEND_UPLOAD_URL}/auth/github`} className="hover:text-[var(--nh-text-primary)]">
+                Sign in with GitHub
+              </a>
+            ) : null}
           </div>
         </div>
       </header>
@@ -333,7 +370,7 @@ export function Landing() {
               <div className="flex items-center gap-2">
                 <button
                   type="submit"
-                  disabled={isBusy || !isUrlValid}
+                  disabled={isBusy || !isUrlValid || !authUser}
                   className="nh-btn-primary flex-1 h-10 px-4 rounded-md text-sm font-medium inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nh-accent-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--nh-surface)]"
                 >
                   {isBusy ? (

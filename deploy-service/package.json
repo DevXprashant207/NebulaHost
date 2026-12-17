@@ -16,5 +16,8 @@
     "@types/node": "^20.11.16",
     "dotenv": "^18.0.10",
     "redis": "^4.6.13"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
   }
 }
