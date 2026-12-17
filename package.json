@@ -1,0 +1,14 @@
+{
+  "name": "nebulahost",
+  "private": true,
+  "scripts": {
+    "build": "npm --prefix upload-service run build && npm --prefix deploy-service run build && npm --prefix request-handler run build && npm --prefix frontend run build",
+    "test": "npm --prefix upload-service test && npm --prefix deploy-service test && npm --prefix request-handler test",
+    "lint": "npm --prefix frontend run lint",
+    "format:check": "npx prettier --check \"upload-service/src/**/*.ts\" \"deploy-service/src/**/*.ts\" \"request-handler/src/**/*.ts\" \"frontend/src/**/*.{ts,tsx}\"",
+    "format": "npx prettier --write \"upload-service/src/**/*.ts\" \"deploy-service/src/**/*.ts\" \"request-handler/src/**/*.ts\" \"frontend/src/**/*.{ts,tsx}\""
+  },
+  "devDependencies": {
+    "prettier": "^3.10.3"
+  }
+}

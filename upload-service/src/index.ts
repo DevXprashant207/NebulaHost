@@ -1,51 +1,43 @@
+import "dotenv/config";
+import { createUploadApp } from "./app";
+import { loadConfig } from "./config";
+import { cloneRepository } from "./git";
+import { createLogger } from "./logger";
+import { RedisQueueAdapter } from "./queue";
+import { S3StorageAdapter } from "./storage";
 
-import express from "express";
-import cors from "cors";
-import simpleGit from "simple-git";
-import { generate } from "./utils";
-import { getAllFiles } from "./file";
-import path from "path";
-import { uploadFile } from "./aws";
-import { createClient } from "redis";
-const publisher = createClient();
-publisher.connect();
+async function bootstrap() {
+  const logger = createLogger("upload-service");
+  const config = loadConfig();
+  const queue = new RedisQueueAdapter(config.redisUrl);
+  await queue.connect();
 
-const subscriber = createClient();
-subscriber.connect();
+  const storage = new S3StorageAdapter(config);
+  const app = createUploadApp({
+    config,
+    storage,
+    queue,
+    cloneRepo: cloneRepository,
+    logger,
+  });
 
-const app = express();
-app.use(cors())
-app.use(express.json());
+  const server = app.listen(config.port, () => {
+    logger.info("Service listening", { port: config.port });
+  });
 
-app.post("/deploy", async (req, res) => {
-    const repoUrl = req.body.repoUrl;
-    const id = generate(); // asd12
-    await simpleGit().clone(repoUrl, path.join(__dirname, `output/${id}`));
+  const shutdown = async (signal: string) => {
+    logger.info("Shutting down gracefully", { signal });
+    server.close(async () => {
+      await queue.close().catch(() => {});
+      process.exit(0);
+    });
+  };
 
-    const files = getAllFiles(path.join(__dirname, `output/${id}`));
+  process.on("SIGINT", () => void shutdown("SIGINT"));
+  process.on("SIGTERM", () => void shutdown("SIGTERM"));
+}
 
-    files.forEach(async file => {
-        await uploadFile(file.slice(__dirname.length + 1), file);
-    })
-
-    await new Promise((resolve) => setTimeout(resolve, 5000))
-    publisher.lPush("build-queue", id);
-    // INSERT => SQL
-    // .create => 
-    publisher.hSet("status", id, "uploaded");
-
-    res.json({
-        id: id
-    })
-
+bootstrap().catch((err) => {
+  console.error("Fatal startup error:", err);
+  process.exit(1);
 });
-
-app.get("/status", async (req, res) => {
-    const id = req.query.id;
-    const response = await subscriber.hGet("status", id as string);
-    res.json({
-        status: response
-    })
-})
-
-app.listen(3000);

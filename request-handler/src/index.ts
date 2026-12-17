@@ -1,30 +1,31 @@
-import express from "express";
-import { S3 } from "aws-sdk";
+import "dotenv/config";
+import { createRequestHandlerApp } from "./app";
+import { loadConfig } from "./config";
+import { createLogger } from "./logger";
+import { S3AssetStorageAdapter } from "./storage";
 
-const s3 = new S3({
-    accessKeyId: "7ea9c3f8c7f0f26f0d21c5ce99d1ad6a",
-    secretAccessKey: "b4df203781dd711223ce931a2d7ca269cdbf81bb530de4548474584951b798be",
-    endpoint: "https://e21220f4758c0870ba9c388712d42ef2.r2.cloudflarestorage.com"
-})
+async function bootstrap() {
+  const logger = createLogger("request-handler");
+  const config = loadConfig();
+  const storage = new S3AssetStorageAdapter(config);
+  const app = createRequestHandlerApp({ storage, logger });
 
-const app = express();
+  const server = app.listen(config.port, () => {
+    logger.info("Service listening", { port: config.port });
+  });
 
-app.get("/*", async (req, res) => {
-    // id.100xdevs.com
-    const host = req.hostname;
+  const shutdown = (signal: string) => {
+    logger.info("Shutting down gracefully", { signal });
+    server.close(() => {
+      process.exit(0);
+    });
+  };
 
-    const id = host.split(".")[0];
-    const filePath = req.path;
+  process.on("SIGINT", () => shutdown("SIGINT"));
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+}
 
-    const contents = await s3.getObject({
-        Bucket: "vercel",
-        Key: `dist/${id}${filePath}`
-    }).promise();
-    
-    const type = filePath.endsWith("html") ? "text/html" : filePath.endsWith("css") ? "text/css" : "application/javascript"
-    res.set("Content-Type", type);
-
-    res.send(contents.Body);
-})
-
-app.listen(3001);
+bootstrap().catch((err) => {
+  console.error("Fatal request-handler startup error:", err);
+  process.exit(1);
+});
